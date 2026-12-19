@@ -32,11 +32,71 @@
       pointer-events: none;
       text-shadow: 0 0 12px rgba(255, 120, 180, 0.6);
     }
+    .music-btn {
+      position: fixed;
+      right: 20px;
+      top: 20px;
+      background: rgba(40, 25, 50, 0.7);
+      border: 1px solid rgba(255, 150, 200, 0.4);
+      color: rgba(255, 220, 238, 0.9);
+      padding: 8px 16px;
+      border-radius: 20px;
+      cursor: pointer;
+      font-size: 13px;
+      backdrop-filter: blur(6px);
+      z-index: 1000;
+      transition: all 0.3s ease;
+      box-shadow: 0 0 15px rgba(255, 120, 180, 0.3);
+    }
+    .music-btn:hover {
+      background: rgba(60, 35, 75, 0.85);
+      border-color: rgba(255, 180, 220, 0.8);
+      box-shadow: 0 0 20px rgba(255, 150, 210, 0.5);
+    }
+    .greeting-container {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      transform: translateY(-50%);
+      color: rgba(255, 230, 245, 0.95);
+      z-index: 100;
+      pointer-events: none;
+      text-shadow: 0 0 16px rgba(255, 120, 180, 0.6);
+    }
+    .greeting-title {
+      font-family: "Georgia", "Times New Roman", serif;
+      font-style: italic;
+      font-size: 38px;
+      font-weight: bold;
+      letter-spacing: 1.5px;
+      background: linear-gradient(135deg, #fff2f8 0%, #ff7eb6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+      text-align: right;
+    }
+    .greeting-subtitle {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 18px;
+      letter-spacing: 1px;
+      color: rgba(255, 200, 230, 0.85);
+      text-align: right;
+    }
   </style>
 </head>
 <body>
-  <div id="canvas-container"></div>.......
+  <div id="canvas-container"></div>
   <div class="hud">拖拽旋转 · 滚轮缩放 · 粉色 3D 粒子圣诞树</div>
+
+  <div class="greeting-container">
+    <div class="greeting-title">Merry Christmas</div>
+    <div class="greeting-subtitle">To: 孙漫娱</div>
+  </div>
+
+  <button id="music-btn" class="music-btn">🎵 开启音乐</button>
+  <audio id="bgm" src="./汪苏泷+-+小星星.mp3" preload="auto" loop style="display: none;"></audio>
+
+
 
   <script src="./three.min.js"></script>
   <script>
@@ -139,10 +199,15 @@
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
 
+    const allPointsObjects = [];
     function buildPoints(positions, colors, size, opacity = 0.95) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      
+      const originalPositions = new Float32Array(positions);
+      geometry.userData = { originalPositions };
+
       const material = new THREE.PointsMaterial({
         size,
         map: spriteMap,
@@ -154,6 +219,7 @@
       });
       const points = new THREE.Points(geometry, material);
       rootGroup.add(points);
+      allPointsObjects.push(points);
       return points;
     }
 
@@ -343,9 +409,138 @@
     const ambientPoints = buildPoints(ambPos, ambCol, 0.09, 0.6);
 
     const clock = new THREE.Clock();
+    
+    // 为每个粒子预先计算：
+    // 1. 散开爆炸的方向和速度
+    // 2. 映射成大爱心形态的目标坐标 (heartTarget)
+    const explodeData = [];
+    const heartTargetData = [];
+
+    allPointsObjects.forEach(pointsObj => {
+      const posAttr = pointsObj.geometry.attributes.position;
+      const count = posAttr.count;
+      const dirs = new Float32Array(count * 3);
+      const speeds = new Float32Array(count);
+      const heartTargets = new Float32Array(count * 3);
+
+      for (let i = 0; i < count; i++) {
+        const x = posAttr.getX(i);
+        const y = posAttr.getY(i);
+        const z = posAttr.getZ(i);
+
+        // 爆炸方向 (以树中心 0, 4.0, 0 为基准)
+        const dx = x - 0;
+        const dy = y - 4.0;
+        const dz = z;
+        const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+        dirs[i * 3] = (dx / len) + (Math.random() - 0.5) * 1.5;
+        dirs[i * 3 + 1] = (dy / len) + (Math.random() - 0.5) * 1.5;
+        dirs[i * 3 + 2] = (dz / len) + (Math.random() - 0.5) * 1.5;
+        speeds[i] = 4.0 + Math.random() * 8.0;
+
+        // 计算大爱心上的目标点坐标
+        const t = Math.random() * Math.PI * 2;
+        const phi = Math.acos(2 * Math.random() - 1);
+        
+        const hx = 16 * Math.pow(Math.sin(t), 3);
+        const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        const hz = 10 * Math.sin(phi) * Math.cos(t);
+
+        const scale = 0.22;
+        heartTargets[i * 3] = hx * scale;
+        heartTargets[i * 3 + 1] = hy * scale + 4.5;
+        heartTargets[i * 3 + 2] = (Math.random() - 0.5) * 1.5 + Math.sin(t) * 0.5;
+      }
+
+      explodeData.push({ dirs, speeds });
+      heartTargetData.push(heartTargets);
+    });
+
     function animate() {
       requestAnimationFrame(animate);
       const elapsed = clock.getElapsedTime();
+
+      // 18 秒为一个无限循环周期：
+      // 0s ~ 5s: 正常树形态 + 呼吸跳动
+      // 5s ~ 8s: 粒子以树中心为基准向四面八方炫酷爆炸散开成大型爱心 (0 -> 1)
+      // 8s ~ 11s: 大型爱心呼吸震动 (3s)
+      // 11s ~ 14s: 所有粒子以大爱心中心为基准再次向四面八方炫酷爆炸散开 (0 -> 1)
+      // 14s ~ 15s: 粒子在最大散开状态停留 (1)
+      // 15s ~ 18s: 粒子平滑顺畅地重新聚合还原为圣诞树 (1 -> 0)
+      const cycleTime = elapsed % 18.0;
+
+      let treePosFactor = 1.0;     
+      let heartMorphFactor = 0.0;  
+      let secondExplodeFactor = 0.0; 
+
+      if (cycleTime < 5.0) {
+        treePosFactor = 1.0;
+        heartMorphFactor = 0.0;
+        secondExplodeFactor = 0.0;
+      } else if (cycleTime >= 5.0 && cycleTime < 8.0) {
+        const t = (cycleTime - 5.0) / 3.0;
+        const smoothT = t * t * (3 - 2 * t);
+        treePosFactor = 1.0 - smoothT;
+        heartMorphFactor = smoothT;
+        secondExplodeFactor = 0.0;
+      } else if (cycleTime >= 8.0 && cycleTime < 11.0) {
+        treePosFactor = 0.0;
+        heartMorphFactor = 1.0;
+        secondExplodeFactor = 0.0;
+      } else if (cycleTime >= 11.0 && cycleTime < 14.0) {
+        const t = (cycleTime - 11.0) / 3.0;
+        const smoothT = t * t * (3 - 2 * t);
+        treePosFactor = 0.0;
+        heartMorphFactor = 1.0;
+        secondExplodeFactor = smoothT;
+      } else if (cycleTime >= 14.0 && cycleTime < 15.0) {
+        treePosFactor = 0.0;
+        heartMorphFactor = 0.0;
+        secondExplodeFactor = 1.0;
+      } else {
+        const t = (cycleTime - 15.0) / 3.0;
+        const smoothT = t * t * (3 - 2 * t);
+        treePosFactor = smoothT;
+        heartMorphFactor = 0.0;
+        secondExplodeFactor = 1.0 - smoothT;
+      }
+
+      let heartPulse = 1.0;
+      if (cycleTime >= 8.0 && cycleTime < 11.0) {
+        const heartElapsed = cycleTime - 8.0;
+        heartPulse = 1.0 + Math.sin(heartElapsed * 6.0) * 0.08;
+      }
+
+      allPointsObjects.forEach((pointsObj, objIdx) => {
+        const geom = pointsObj.geometry;
+        const posAttr = geom.attributes.position;
+        const orig = geom.userData.originalPositions;
+        const { dirs, speeds } = explodeData[objIdx];
+        const hTargets = heartTargetData[objIdx];
+
+        for (let i = 0; i < posAttr.count; i++) {
+          const ox = orig[i * 3];
+          const oy = orig[i * 3 + 1];
+          const oz = orig[i * 3 + 2];
+
+          const hx = hTargets[i * 3] * heartPulse;
+          const hy = (hTargets[i * 3 + 1] - 4.5) * heartPulse + 4.5;
+          const hz = hTargets[i * 3 + 2] * heartPulse;
+
+          let x = ox * treePosFactor + hx * heartMorphFactor;
+          let y = oy * treePosFactor + hy * heartMorphFactor;
+          let z = oz * treePosFactor + hz * heartMorphFactor;
+
+          if (secondExplodeFactor > 0) {
+            x += dirs[i * 3] * speeds[i] * secondExplodeFactor * 1.8;
+            y += dirs[i * 3 + 1] * speeds[i] * secondExplodeFactor * 1.8;
+            z += dirs[i * 3 + 2] * speeds[i] * secondExplodeFactor * 1.8;
+          }
+
+          posAttr.setXYZ(i, x, y, z);
+        }
+        posAttr.needsUpdate = true;
+      });
 
       rootGroup.rotation.y = elapsed * 0.22;
       const pulse = 1 + Math.sin(elapsed * 3.2) * 0.06;
@@ -370,6 +565,45 @@
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
+
+    // 音乐播放逻辑
+    const bgm = document.getElementById('bgm');
+    const musicBtn = document.getElementById('music-btn');
+    let isPlaying = false;
+
+    function toggleMusic() {
+      if (isPlaying) {
+        bgm.pause();
+        musicBtn.textContent = '🎵 开启音乐';
+        musicBtn.style.opacity = '0.85';
+        isPlaying = false;
+      } else {
+        bgm.play().then(() => {
+          musicBtn.textContent = '🎶 关闭音乐';
+          musicBtn.style.opacity = '1';
+          isPlaying = true;
+        }).catch(err => {
+          console.log("自动播放被拦截或加载失败:", err);
+        });
+      }
+    }
+
+    musicBtn.addEventListener('click', toggleMusic);
+
+    // 页面点击一次时尝试自动播放（应对浏览器自动播放策略）
+    function initAutoPlay() {
+      if (!isPlaying) {
+        bgm.play().then(() => {
+          musicBtn.textContent = '🎶 关闭音乐';
+          musicBtn.style.opacity = '1';
+          isPlaying = true;
+          window.removeEventListener('pointerdown', initAutoPlay);
+          window.removeEventListener('keydown', initAutoPlay);
+        }).catch(() => {});
+      }
+    }
+    window.addEventListener('pointerdown', initAutoPlay, { once: true });
+    window.addEventListener('keydown', initAutoPlay, { once: true });
   </script>
 </body>
 </html>
