@@ -1,0 +1,375 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>粉色 3D 粒子圣诞树（爱心顶饰 + 树干树根）</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #1d1429 0%, #090710 70%, #040308 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #canvas-container {
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+    .hud {
+      position: fixed;
+      left: 20px;
+      bottom: 20px;
+      color: rgba(255, 220, 238, 0.85);
+      font-size: 13px;
+      letter-spacing: 0.5px;
+      pointer-events: none;
+      text-shadow: 0 0 12px rgba(255, 120, 180, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div class="hud">拖拽旋转 · 滚轮缩放 · 粉色 3D 粒子圣诞树</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.148.0/build/three.min.js"></script>
+  <script>
+    if (typeof THREE === 'undefined') {
+      document.body.innerHTML = '<div style="color:#fff;padding:24px;font-family:sans-serif;">Three.js 加载失败，请检查网络连接或下载本地 three.min.js。</div>';
+      throw new Error('THREE is undefined');
+    }
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b0714, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(
+      48,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
+
+    // 内置轻量级轨道相机控制器（无需 OrbitControls.js）
+    const view = {
+      target: new THREE.Vector3(0, 4.1, 0),
+      theta: 0,
+      phi: 1.38,
+      radius: 16.2,
+      minRadius: 6,
+      maxRadius: 30,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      velTheta: 0,
+      velPhi: 0
+    };
+
+    function updateCamera() {
+      const sinPhi = Math.sin(view.phi);
+      camera.position.set(
+        view.target.x + view.radius * sinPhi * Math.sin(view.theta),
+        view.target.y + view.radius * Math.cos(view.phi),
+        view.target.z + view.radius * sinPhi * Math.cos(view.theta)
+      );
+      camera.lookAt(view.target);
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      view.dragging = true;
+      view.lastX = e.clientX;
+      view.lastY = e.clientY;
+      renderer.domElement.setPointerCapture(e.pointerId);
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      if (!view.dragging) return;
+      const dx = e.clientX - view.lastX;
+      const dy = e.clientY - view.lastY;
+      view.lastX = e.clientX;
+      view.lastY = e.clientY;
+
+      view.velTheta = -dx * 0.0065;
+      view.velPhi = -dy * 0.0055;
+      view.theta += view.velTheta;
+      view.phi = Math.max(0.25, Math.min(Math.PI * 0.49, view.phi + view.velPhi));
+    });
+
+    const stopDrag = () => { view.dragging = false; };
+    renderer.domElement.addEventListener('pointerup', stopDrag);
+    renderer.domElement.addEventListener('pointercancel', stopDrag);
+
+    renderer.domElement.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      view.radius = Math.max(
+        view.minRadius,
+        Math.min(view.maxRadius, view.radius + e.deltaY * 0.012)
+      );
+    }, { passive: false });
+
+    function createParticleTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0.0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.25, 'rgba(255,215,235,0.9)');
+      grad.addColorStop(0.6, 'rgba(255,120,180,0.28)');
+      grad.addColorStop(1.0, 'rgba(255,120,180,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    const spriteMap = createParticleTexture();
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    function buildPoints(positions, colors, size, opacity = 0.95) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const material = new THREE.PointsMaterial({
+        size,
+        map: spriteMap,
+        vertexColors: true,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending
+      });
+      const points = new THREE.Points(geometry, material);
+      rootGroup.add(points);
+      return points;
+    }
+
+    const palette = {
+      deepRose: new THREE.Color('#b84a78'),
+      pink: new THREE.Color('#ff7eb6'),
+      lightPink: new THREE.Color('#ffc2dc'),
+      whiteGlow: new THREE.Color('#fff2f8'),
+      trunkDark: new THREE.Color('#6b2d4a')
+    };
+
+    const treeHeight = 8.4;
+    const baseRadius = 3.8;
+    const turns = 5.5;
+    const treeBaseY = 0.35;
+
+    // 树顶到第二圈的参考尺寸（1 圈跨度）
+    const topToSecondRingHeight = treeHeight / turns;
+    const secondRingFraction = 1 / turns;
+    const trunkRadius = (1 - secondRingFraction) * baseRadius * 1.06 * 0.28 + 0.16;
+    const trunkHeight = topToSecondRingHeight;
+    const trunkTopY = treeBaseY + 0.12;
+    const trunkBottomY = trunkTopY - trunkHeight;
+
+    // 1. 圣诞树主体粒子
+    const treeCount = 14000;
+    const treePos = [];
+    const treeCol = [];
+
+    for (let i = 0; i < treeCount; i++) {
+      const t = Math.pow(Math.random(), 0.85);
+      const y = (1 - t) * treeHeight + treeBaseY;
+      const tierWave = 0.86 + 0.14 * Math.sin(t * Math.PI * 16);
+      const rMax = t * baseRadius * tierWave;
+      const r = rMax * Math.pow(Math.random(), 0.42);
+      const angle = Math.random() * Math.PI * 2;
+      treePos.push(Math.cos(angle) * r, y, Math.sin(angle) * r);
+
+      const c = palette.deepRose.clone().lerp(palette.pink, Math.random() * 0.8);
+      if (Math.random() > 0.86) c.lerp(palette.whiteGlow, 0.75);
+      treeCol.push(c.r, c.g, c.b);
+    }
+    const treePoints = buildPoints(treePos, treeCol, 0.11, 0.9);
+
+    // 2. 螺旋发光光带
+    const ribbonCount = 3600;
+    const ribbonPos = [];
+    const ribbonCol = [];
+
+    for (let i = 0; i < ribbonCount; i++) {
+      const u = i / ribbonCount;
+      const y = u * treeHeight + 0.4;
+      const radius = (1 - u) * baseRadius * 1.06 + 0.08;
+      const angle = u * Math.PI * 2 * turns;
+      const spread = 0.18;
+      ribbonPos.push(
+        Math.cos(angle) * radius + (Math.random() - 0.5) * spread,
+        y + (Math.random() - 0.5) * 0.12,
+        Math.sin(angle) * radius + (Math.random() - 0.5) * spread
+      );
+      const c = palette.lightPink.clone().lerp(palette.whiteGlow, Math.random() * 0.7);
+      ribbonCol.push(c.r, c.g, c.b);
+    }
+    buildPoints(ribbonPos, ribbonCol, 0.14, 1.0);
+
+    // 3. 树上挂饰球
+    const ornamentCount = 26;
+    const ornPos = [];
+    const ornCol = [];
+    for (let k = 0; k < ornamentCount; k++) {
+      const u = 0.14 + Math.random() * 0.78;
+      const y = u * treeHeight + treeBaseY;
+      const r = (1 - u) * baseRadius * 0.92;
+      const theta = Math.random() * Math.PI * 2;
+      const cx = Math.cos(theta) * r;
+      const cz = Math.sin(theta) * r;
+      const ballRadius = 0.14 + Math.random() * 0.09;
+      for (let s = 0; s < 55; s++) {
+        const phi = Math.acos(2 * Math.random() - 1);
+        const lam = Math.random() * Math.PI * 2;
+        ornPos.push(
+          cx + ballRadius * Math.sin(phi) * Math.cos(lam),
+          y + ballRadius * Math.cos(phi),
+          cz + ballRadius * Math.sin(phi) * Math.sin(lam)
+        );
+        const c = Math.random() > 0.35 ? palette.lightPink : palette.whiteGlow;
+        ornCol.push(c.r, c.g, c.b);
+      }
+    }
+    buildPoints(ornPos, ornCol, 0.075, 0.95);
+
+    // 4. 顶部 3D 粒子爱心
+    const heartCount = 2600;
+    const heartPos = [];
+    const heartCol = [];
+    const heartScale = 0.068;
+    const heartCenterY = treeHeight + 1.35;
+    for (let i = 0; i < heartCount; i++) {
+      const t = Math.random() * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(t), 3);
+      const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+      const shellBias = Math.random() > 0.25 ? 0.92 + Math.random() * 0.1 : Math.random();
+      const depth = (Math.random() - 0.5) * 0.45 * shellBias;
+      heartPos.push(hx * heartScale * shellBias, heartCenterY + hy * heartScale * shellBias, depth);
+      const c = palette.pink.clone().lerp(palette.whiteGlow, 0.45 + Math.random() * 0.55);
+      heartCol.push(c.r, c.g, c.b);
+    }
+    const heartPoints = buildPoints(heartPos, heartCol, 0.13, 1.0);
+
+    // 5. 底部树干（大小与树顶第二圈一致，高度与顶部到第二圈一致）
+    const trunkCount = 2400;
+    const trunkPos = [];
+    const trunkCol = [];
+    for (let i = 0; i < trunkCount; i++) {
+      const v = Math.random(); // 0(底) -> 1(顶)
+      const y = trunkBottomY + v * trunkHeight;
+      const flare = 1 + 0.25 * Math.pow(1 - v, 2.2);
+      const r = trunkRadius * flare * Math.pow(Math.random(), 0.35);
+      const angle = Math.random() * Math.PI * 2;
+      const barkWave = 1 + 0.08 * Math.sin(angle * 7 + v * 4);
+      trunkPos.push(
+        Math.cos(angle) * r * barkWave,
+        y,
+        Math.sin(angle) * r * barkWave
+      );
+      const c = palette.trunkDark.clone().lerp(palette.deepRose, 0.35 + v * 0.45);
+      if (Math.random() > 0.9) c.lerp(palette.lightPink, 0.45);
+      trunkCol.push(c.r, c.g, c.b);
+    }
+    buildPoints(trunkPos, trunkCol, 0.095, 0.95);
+
+    // 6. 树干底部扩散树根
+    const rootCount = 2200;
+    const rootPos = [];
+    const rootCol = [];
+    const rootBranches = 9;
+
+    for (let i = 0; i < rootCount; i++) {
+      const branchIdx = i % rootBranches;
+      const baseAngle = (branchIdx / rootBranches) * Math.PI * 2 + Math.sin(branchIdx * 3.1) * 0.18;
+      const s = Math.pow(Math.random(), 0.72); // 0(树干基部) -> 1(向外扩散末端)
+
+      const spreadRadius = trunkRadius * 0.8 + s * (trunkRadius * 3.4);
+      const curveAngle = baseAngle + Math.sin(s * Math.PI * 1.4 + branchIdx) * 0.22;
+      const rootThickness = (1 - s * 0.72) * trunkRadius * 0.34 + 0.03;
+
+      const angleJitter = (Math.random() - 0.5) * 0.35;
+      const rJitter = (Math.random() - 0.5) * rootThickness;
+      const yProfile = trunkBottomY + 0.18 * Math.pow(1 - s, 1.8) - s * 0.28 + (Math.random() - 0.5) * rootThickness * 0.7;
+
+      const x = Math.cos(curveAngle + angleJitter) * (spreadRadius + rJitter);
+      const z = Math.sin(curveAngle + angleJitter) * (spreadRadius + rJitter);
+      rootPos.push(x, yProfile, z);
+
+      const c = palette.trunkDark.clone().lerp(palette.pink, 0.25 + (1 - s) * 0.5);
+      if (Math.random() > 0.88) c.lerp(palette.whiteGlow, 0.5);
+      rootCol.push(c.r, c.g, c.b);
+    }
+    buildPoints(rootPos, rootCol, 0.09, 0.92);
+
+    // 7. 地面漩涡星尘与背景光点
+    const groundCount = 4500;
+    const groundPos = [];
+    const groundCol = [];
+    for (let i = 0; i < groundCount; i++) {
+      const arm = i % 3;
+      const dist = 0.8 + Math.pow(Math.random(), 0.7) * 7.5;
+      const swirl = dist * 0.85 + (arm * Math.PI * 2) / 3 + (Math.random() - 0.5) * 0.5;
+      groundPos.push(
+        Math.cos(swirl) * dist,
+        trunkBottomY - 0.2 + (Math.random() - 0.5) * 0.32,
+        Math.sin(swirl) * dist
+      );
+      const c = palette.deepRose.clone().lerp(palette.lightPink, Math.random() * 0.65);
+      groundCol.push(c.r, c.g, c.b);
+    }
+    buildPoints(groundPos, groundCol, 0.12, 0.72);
+
+    const ambientCount = 900;
+    const ambPos = [];
+    const ambCol = [];
+    for (let i = 0; i < ambientCount; i++) {
+      ambPos.push((Math.random() - 0.5) * 24, Math.random() * 15 - 1.5, (Math.random() - 0.5) * 24);
+      const c = Math.random() > 0.5 ? palette.pink : palette.whiteGlow;
+      ambCol.push(c.r, c.g, c.b);
+    }
+    const ambientPoints = buildPoints(ambPos, ambCol, 0.09, 0.6);
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      rootGroup.rotation.y = elapsed * 0.22;
+      const pulse = 1 + Math.sin(elapsed * 3.2) * 0.06;
+      heartPoints.scale.set(pulse, pulse, pulse);
+      heartPoints.material.size = 0.13 + Math.sin(elapsed * 4.5) * 0.025;
+      treePoints.material.opacity = 0.86 + Math.sin(elapsed * 2.4) * 0.07;
+      ambientPoints.rotation.y = -elapsed * 0.04;
+
+      if (!view.dragging) {
+        view.theta += view.velTheta;
+        view.phi = Math.max(0.25, Math.min(Math.PI * 0.49, view.phi + view.velPhi));
+        view.velTheta *= 0.92;
+        view.velPhi *= 0.92;
+      }
+      updateCamera();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
